@@ -7,7 +7,9 @@
 // 2. Last good: when a route fails (5xx/429/thrown), the last good copy is served instead, marked
 //    X-Data-Stale so the browser can log that the data isn't real time. The edge cache is per data
 //    center, so a copy is also kept in R2 (global) and used when this data center has none, or when
-//    its own copy is over R2_REFRESH old and R2's is newer.
+//    its own copy is over R2_REFRESH old and R2's is newer. Every data center that fetches the URL
+//    successfully rewrites R2's copy at most every R2_REFRESH, so one healthy data center with
+//    visitors keeps it current for the ones the NHL is rate-limiting.
 // 3. Deadline: a route that hasn't answered within ROUTE_DEADLINE while a last good copy exists
 //    gets the copy served in its place. The route keeps running in the background and refreshes
 //    the copy if it succeeds, so a hung NHL API (up to ~16s of timeouts and retries per call)
@@ -37,6 +39,7 @@ const FRESH_CAPS = {
 const freshCapFor = pathname =>
     Object.entries(FRESH_CAPS).find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? FRESH_CAP;
 const R2_REFRESH = 15 * 60 * 1000;       // rewrite a URL's R2 copy at most every 15 min (per data center)
+const R2_REFRESH_SECONDS = R2_REFRESH / 1000;
 const R2_PREFIX = 'api-last-good/';
 const ROUTE_DEADLINE = 2000;             // ms to wait for a route before serving the last good copy
 // Routes that fan out to many NHL requests and can pass 2s even when the NHL is healthy (by path prefix)
@@ -49,6 +52,15 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function lastGoodKey(url) {
     const u = new URL(url);
     u.searchParams.set('__lastGood', '1');
+    return new Request(u.toString());
+}
+
+// Cache key marking a URL whose R2 copy this data center rewrote within R2_REFRESH. Throttling on
+// this rather than on the age of the local copy matters: a busy data center refreshes its local
+// copy every few minutes, so that copy is never R2_REFRESH old and R2 would almost never be written.
+function r2WrittenKey(url) {
+    const u = new URL(url);
+    u.searchParams.set('__r2Written', '1');
     return new Request(u.toString());
 }
 
@@ -178,14 +190,18 @@ export async function onRequest(context) {
             context.waitUntil(
                 cache.put(key, new Response(body, { status: 200, headers })).catch(() => {}) // a failed copy just means no fallback next time
             );
-            // Global copy for data centers that have none (throttled to limit R2 writes)
-            if (storeKey && ageMs(cached) > R2_REFRESH) {
-                context.waitUntil(
-                    env.H2H_DATA.put(storeKey, body, {
+            // Global copy for data centers that can't reach the NHL (at most every R2_REFRESH here)
+            if (storeKey) {
+                context.waitUntil((async () => {
+                    const writtenKey = r2WrittenKey(request.url);
+                    if (await cache.match(writtenKey).catch(() => null)) return;
+                    await env.H2H_DATA.put(storeKey, body, {
                         httpMetadata: { contentType: response.headers.get('content-type') },
                         customMetadata: { updatedAt },
-                    }).catch(() => {})
-                );
+                    });
+                    const mark = new Response('1', { headers: { 'Cache-Control': `public, max-age=${R2_REFRESH_SECONDS}` } });
+                    await cache.put(writtenKey, mark);
+                })().catch(() => {}));
             }
         }
         return { response, ok: true };
