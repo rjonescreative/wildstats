@@ -285,21 +285,46 @@ function getGameResult(game) {
     }
 }
 
-// Extract local TV broadcast
+// ESPN+ has carried out-of-market games that aren't on a national US broadcast since 2021-22
+const ESPN_PLUS_FIRST_SEASON = 20212022;
+
+// The Wild's TV providers: in-market is the Wild's own US feed (H/A market); out-of-market is the
+// US national feed (market N) or, failing that, ESPN+. A national-only game has no in-market entry.
+export function getTVProviders(game) {
+    const broadcasts = game.tvBroadcasts || [];
+    if (!broadcasts.length) return { inMarket: null, outOfMarket: null };
+
+    const market = game.homeTeam.abbrev === 'MIN' ? 'H' : 'A';
+    const us = broadcasts.filter(b => b.countryCode === 'US');
+    const local = us.find(b => b.market === market);
+    const national = us.find(b => b.market === 'N');
+
+    if (!local) {
+        // National exclusive (TNT, ESPN...) or no US listing at all
+        const only = national || us[0] || broadcasts[0];
+        return { inMarket: null, outOfMarket: null, national: only.network.trim() };
+    }
+
+    const espnPlus = !game.season || game.season >= ESPN_PLUS_FIRST_SEASON ? 'ESPN+' : null;
+    return {
+        inMarket: local.network.trim(),
+        outOfMarket: national ? national.network.trim() : espnPlus
+    };
+}
+
+// Plain-text TV label (the in-market provider, or the national one)
 export function getTVBroadcast(game) {
-    if (!game.tvBroadcasts?.length) return '--';
+    const { inMarket, national } = getTVProviders(game);
+    return inMarket || national || '--';
+}
 
-    const isMinHome = game.homeTeam.abbrev === 'MIN';
-    const market = isMinHome ? 'H' : 'A';
-
-    const localBroadcast = game.tvBroadcasts.find(b =>
-        b.market === market && b.countryCode === 'US'
-    );
-
-    if (localBroadcast) return localBroadcast.network;
-
-    const usBroadcast = game.tvBroadcasts.find(b => b.countryCode === 'US');
-    return usBroadcast ? usBroadcast.network : game.tvBroadcasts[0].network;
+// TV label: the in-market provider and the out-of-market one side by side ("Wild+/ESPN+")
+export function renderTVProviders(game) {
+    const { inMarket, outOfMarket, national } = getTVProviders(game);
+    if (national) return `<span class="tv-providers" title="National broadcast">${national}</span>`;
+    if (!inMarket) return '--';
+    if (!outOfMarket) return `<span class="tv-providers">${inMarket}</span>`;
+    return `<span class="tv-providers" title="In market: ${inMarket} · Out of market: ${outOfMarket}">${inMarket}/${outOfMarket}</span>`;
 }
 
 // Create month table HTML
@@ -350,7 +375,7 @@ function createGameRow(game, isPlayoff = false) {
                        result.startsWith('L') ? 'game-loss' : '';
 
     // TV
-    const tvNetwork = getTVBroadcast(game);
+    const tvNetwork = renderTVProviders(game);
 
     // Matchup with grid structure for alignment
     const oppLogo = opponentLogo(oppTeam);

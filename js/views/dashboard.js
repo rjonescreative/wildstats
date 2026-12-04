@@ -5,7 +5,7 @@ import { getSeasonGames, PLAYOFF_MODE } from '../seasonConfig.js';
 import { trackTableSort, trackNewsClick } from '../analytics.js';
 import { NHL_TEAMS } from '../teams.js';
 import { ALL_TEAMS, DIVISIONS, loadTeamData, buildChart, attachChartHoverHandlers } from './season.js';
-import { getTVBroadcast } from './schedule.js';
+import { getTVBroadcast, renderTVProviders } from './schedule.js';
 import { openVideo } from '../router.js';
 import { videoQueueFrom } from '../videoQueue.js';
 
@@ -271,8 +271,7 @@ function renderGameCard(label, game, isPast, isLive, seriesRecord = null, gameDa
         main = game.startTimeUTC
             ? new Date(game.startTimeUTC).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
             : 'TBD';
-        const tv = getTVBroadcast(game);
-        detail = tv !== '--' ? tv : '';
+        detail = getTVBroadcast(game) !== '--' ? renderTVProviders(game) : '';
     }
 
     const teamSide = (team, side) => {
@@ -358,7 +357,7 @@ function renderUpcomingGames(games) {
     const rows = games.map(game => {
         const isMinHome = game.homeTeam.abbrev === 'MIN';
         const opp = isMinHome ? game.awayTeam.abbrev : game.homeTeam.abbrev;
-        const tv = getTVBroadcast(game);
+        const tv = renderTVProviders(game);
         const gameDate = new Date(game.gameDate + 'T00:00:00');
         const dateStr = gameDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
         const timeStr = game.startTimeUTC

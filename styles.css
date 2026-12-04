@@ -1956,7 +1956,7 @@ td {
 
 .upcoming-game {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 3.5rem;
+    grid-template-columns: minmax(0, 1fr) auto minmax(3.5rem, auto);
     align-items: center;
     gap: 0.625rem;
     padding: 0.5rem 0;
@@ -3357,6 +3357,11 @@ footer {
 
 .matchup-tv-mobile {
     display: none;
+}
+
+/* TV providers: "Wild+/ESPN+" stays on one line */
+.tv-providers {
+    white-space: nowrap;
 }
 
 .matchup-cell .team-logo {
