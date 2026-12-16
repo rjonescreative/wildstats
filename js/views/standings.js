@@ -733,8 +733,13 @@ function renderPlayoffBracket() {
         return '<div class="loading">Unable to load playoff bracket.</div>';
     }
 
-    // Use the NHL bracket once series are published; until then, project from standings
-    isProjectedBracket = bracketData.series.length === 0;
+    // Project from standings until the regular season is over. The NHL publishes its own
+    // in-season projection (first-round series, no wins), so published series alone don't
+    // mean the playoffs are set.
+    const seasonGames = getSeasonGames();
+    const regularSeasonOver = standingsData?.standings?.length > 0
+        && standingsData.standings.every(t => t.gamesPlayed >= seasonGames);
+    isProjectedBracket = bracketData.series.length === 0 || !regularSeasonOver;
     bracketSeries = isProjectedBracket ? buildProjectedSeries() : bracketData.series;
 
     const title = isProjectedBracket
